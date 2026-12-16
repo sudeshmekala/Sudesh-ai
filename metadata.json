@@ -1,0 +1,6 @@
+{
+  "name": "TabPilot",
+  "description": "Screen-aware tablet assistant for Lenovo Tab M10 Plus 4G with voice, touch control, and Teach Mode overlays",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

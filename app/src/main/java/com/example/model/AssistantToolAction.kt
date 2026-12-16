@@ -1,0 +1,71 @@
+package com.example.model
+
+import android.graphics.Bitmap
+
+enum class ActionSpeed(val label: String, val stepDelayMs: Long, val description: String) {
+    SLOW("Slow", 1400L, "1.4s pause between steps — easiest to watch and interrupt"),
+    NORMAL("Normal", 800L, "0.8s pause between steps — balanced pace"),
+    FAST("Fast", 350L, "0.35s pause between steps — quick navigation"),
+}
+
+enum class AssistantToolType(val wireName: String) {
+    TAP("tap"),
+    DOUBLE_TAP("double_tap"),
+    LONG_PRESS("long_press"),
+    TYPE_TEXT("type_text"),
+    SWIPE("swipe"),
+    SCROLL("scroll"),
+    BACK("back"),
+    HOME("home"),
+    OPEN_APP("open_app"),
+    HIGHLIGHT_TEACH("highlight_teach"),
+    ASK_CONFIRMATION("ask_confirmation"),
+    DONE("done"),
+    CANNOT_COMPLETE("cannot_complete");
+
+    companion object {
+        fun fromWireName(value: String): AssistantToolType =
+            entries.firstOrNull { it.wireName.equals(value.trim(), ignoreCase = true) }
+                ?: CANNOT_COMPLETE
+    }
+}
+
+enum class SafetyCategory(val wireName: String) {
+    NONE("none"),
+    DELETE("delete"),
+    SEND("send"),
+    PURCHASE("purchase"),
+    SETTINGS("settings"),
+    PASSWORD_BLOCKED("password_blocked");
+
+    companion object {
+        fun fromWireName(value: String): SafetyCategory =
+            entries.firstOrNull { it.wireName.equals(value.trim(), ignoreCase = true) } ?: NONE
+    }
+}
+
+data class ScreenObservation(
+    val screenshot: Bitmap? = null,
+    val activeAppName: String = "TabPilot Console",
+    val screenTextSummary: String = "",
+    val screenWidthPx: Int = 1200,
+    val screenHeightPx: Int = 2000,
+    val targetFieldIsPassword: Boolean = false,
+)
+
+data class PlannedToolStep(
+    val tool: AssistantToolType,
+    val summary: String,
+    val targetLabel: String,
+    val normX: Int? = null,
+    val normY: Int? = null,
+    val endNormX: Int? = null,
+    val endNormY: Int? = null,
+    val textToType: String? = null,
+    val appName: String? = null,
+    val teachTitle: String? = null,
+    val teachHint: String? = null,
+    val safetyCategory: SafetyCategory = SafetyCategory.NONE,
+    val confirmationPrompt: String? = null,
+    val reasoning: String = "",
+)
