@@ -44,6 +44,20 @@ jobs:
             fi
           fi
 
+      - name: Prepare Firebase google-services.json
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ ! -f app/google-services.json ]; then
+            if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+              printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+              echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON secret."
+            else
+              echo "::error::app/google-services.json is missing. Copy app/google-services.json from AI Studio and add it as GitHub Actions secret GOOGLE_SERVICES_JSON (Repo Settings -> Secrets and variables -> Actions)."
+              exit 1
+            fi
+          fi
+
       - name: Build debug APK
         run: |
           if [ -f ./gradlew ] && [ -f ./gradle/wrapper/gradle-wrapper.jar ]; then
