@@ -3,9 +3,9 @@ package com.example.model
 import android.graphics.Bitmap
 
 enum class ActionSpeed(val label: String, val stepDelayMs: Long, val description: String) {
-    SLOW("Slow", 1400L, "1.4s pause between steps — easiest to watch and interrupt"),
-    NORMAL("Normal", 800L, "0.8s pause between steps — balanced pace"),
-    FAST("Fast", 350L, "0.35s pause between steps — quick navigation"),
+    SLOW("Slow", 1200L, "1.2s pause between steps — easiest to watch and interrupt"),
+    NORMAL("Normal", 450L, "0.45s pause between steps — responsive balanced pace"),
+    FAST("Fast", 150L, "0.15s pause between steps — rapid navigation"),
 }
 
 enum class AssistantToolType(val wireName: String) {

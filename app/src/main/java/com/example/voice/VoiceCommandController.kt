@@ -84,10 +84,20 @@ class AndroidVoiceController(private val context: Context) : VoiceController {
 
     override fun startListening() {
         mainHandler.post {
-            if (!SpeechRecognizer.isRecognitionAvailable(appContext)) {
+            val recognizer =
+                when {
+                    SpeechRecognizer.isRecognitionAvailable(appContext) ->
+                        SpeechRecognizer.createSpeechRecognizer(appContext)
+                    android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+                        SpeechRecognizer.isOnDeviceRecognitionAvailable(appContext) ->
+                        SpeechRecognizer.createOnDeviceSpeechRecognizer(appContext)
+                    else -> null
+                }
+
+            if (recognizer == null) {
                 _listeningState.value =
                     VoiceListeningState.Error(
-                        "On-device speech recognition is not available on this tablet."
+                        "Speech recognition service is unavailable on this tablet."
                     )
                 return@post
             }
@@ -95,7 +105,6 @@ class AndroidVoiceController(private val context: Context) : VoiceController {
             stopSpeaking()
             destroyRecognizerLocked()
 
-            val recognizer = SpeechRecognizer.createSpeechRecognizer(appContext)
             recognizer.setRecognitionListener(
                 object : RecognitionListener {
                     override fun onReadyForSpeech(params: Bundle?) {
@@ -121,6 +130,12 @@ class AndroidVoiceController(private val context: Context) : VoiceController {
                                     "Speech recognition network error."
                                 SpeechRecognizer.ERROR_NO_MATCH -> "Didn't catch that. Try again."
                                 SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No speech heard."
+                                SpeechRecognizer.ERROR_RECOGNIZER_BUSY ->
+                                    "Microphone busy. Tap Speak again."
+                                SpeechRecognizer.ERROR_CLIENT ->
+                                    "Voice service unavailable here. Try from floating bubble."
+                                SpeechRecognizer.ERROR_SERVER ->
+                                    "Speech service error. Check connection and retry."
                                 else -> "Speech recognition error ($error)."
                             }
                         _listeningState.value = VoiceListeningState.Error(message)
@@ -164,7 +179,13 @@ class AndroidVoiceController(private val context: Context) : VoiceController {
 
             speechRecognizer = recognizer
             _listeningState.value = VoiceListeningState.Listening("")
-            recognizer.startListening(intent)
+            try {
+                recognizer.startListening(intent)
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed starting SpeechRecognizer", e)
+                _listeningState.value =
+                    VoiceListeningState.Error("Could not start microphone (${e.localizedMessage ?: "error"}).")
+            }
         }
     }
 

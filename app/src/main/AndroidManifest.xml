@@ -44,6 +44,14 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".voice.VoiceCaptureActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:noHistory="true"
+            android:theme="@style/Theme.TabPilot.TranslucentVoice" />
+
         <service
             android:name=".control.ScreenCaptureService"
             android:exported="false"

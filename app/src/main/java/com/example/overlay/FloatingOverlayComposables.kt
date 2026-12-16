@@ -137,6 +137,7 @@ fun FloatingControlPanel(
     voiceState: VoiceListeningState,
     preferTeachMode: Boolean,
     activeTeachHighlight: PlannedToolStep?,
+    voiceStatusNotice: String? = null,
     onCommandTextChanged: (String) -> Unit,
     onToggleTeachMode: (Boolean) -> Unit,
     onVoiceClick: () -> Unit,
@@ -302,7 +303,6 @@ fun FloatingControlPanel(
                                         "Thinking (Step ${sessionState.stepNumber})…"
                                     is AssistantSessionState.Executing ->
                                         "Running: ${sessionState.step.targetLabel}"
-                                    else -> ""
                                 },
                             style = MaterialTheme.typography.bodyMedium,
                             color = CyanElectric,
@@ -369,14 +369,34 @@ fun FloatingControlPanel(
                 }
             }
 
-            if (voiceState is VoiceListeningState.Listening) {
-                Text(
-                    text =
-                        if (voiceState.partialTranscript.isBlank()) "Listening… say a command or \"Stop\""
-                        else "Heard: \"${voiceState.partialTranscript}\"",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = CyanElectric,
-                )
+            when (voiceState) {
+                is VoiceListeningState.Listening -> {
+                    Text(
+                        text =
+                            if (voiceState.partialTranscript.isBlank()) "Listening… say a command or \"Stop\""
+                            else "Heard: \"${voiceState.partialTranscript}\"",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = CyanElectric,
+                    )
+                }
+
+                is VoiceListeningState.Error -> {
+                    Text(
+                        text = voiceState.message,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = CoralStop,
+                    )
+                }
+
+                VoiceListeningState.Idle -> {
+                    if (!voiceStatusNotice.isNullOrBlank()) {
+                        Text(
+                            text = voiceStatusNotice,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = AmberTeach,
+                        )
+                    }
+                }
             }
 
             OutlinedTextField(

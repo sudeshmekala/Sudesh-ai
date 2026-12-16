@@ -182,6 +182,26 @@ class TabPilotSessionCoordinator(
         }
     }
 
+    fun onOverlayVoiceButtonPressed(context: Context) {
+        _voiceStatusNotice.value = null
+        voiceController.stopListening()
+        voiceController.stopSpeaking()
+
+        val wasRunning =
+            activeCommandJob?.isActive == true ||
+                sessionState.value is AssistantSessionState.AwaitingConfirmation
+        if (wasRunning) {
+            activeCommandJob?.cancel()
+            activeCommandJob = null
+            scope.launch { engine.recordRedirect("Interrupted by overlay voice microphone.") }
+        }
+        com.example.voice.VoiceCaptureActivity.launch(context)
+    }
+
+    fun submitVoiceTranscript(transcript: String) {
+        handleFinalVoiceTranscript(transcript)
+    }
+
     fun onVoicePermissionDenied() {
         _voiceStatusNotice.value =
             "Microphone permission is required for voice commands. You can still type instructions anytime."

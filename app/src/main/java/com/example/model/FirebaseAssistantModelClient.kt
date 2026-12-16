@@ -22,11 +22,11 @@ import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 
 private const val TAG = "FirebaseAssistantModel"
-private const val PRIMARY_MODEL = "gemini-4-hydrogen"
-private const val FALLBACK_MODEL = "gemini-3.5-flash-lite"
-private const val PRIMARY_TIMEOUT_MS = 25_000L
-private const val FALLBACK_TIMEOUT_MS = 35_000L
-private const val MAX_IMAGE_DIM_PX = 1280
+private const val PRIMARY_MODEL = "gemini-3.5-flash-lite"
+private const val FALLBACK_MODEL = "gemini-4-hydrogen"
+private const val PRIMARY_TIMEOUT_MS = 15_000L
+private const val FALLBACK_TIMEOUT_MS = 30_000L
+private const val MAX_IMAGE_DIM_PX = 896
 
 private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
@@ -162,9 +162,9 @@ class FirebaseAssistantModelClient : AssistantModelClient {
             systemInstruction = systemPrompt,
         )
 
-    private val primaryModel by lazy { buildModel(PRIMARY_MODEL, ThinkingLevel.LOW) }
+    private val primaryModel by lazy { buildModel(PRIMARY_MODEL, ThinkingLevel.MINIMAL) }
 
-    private val fallbackModel by lazy { buildModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL) }
+    private val fallbackModel by lazy { buildModel(FALLBACK_MODEL, ThinkingLevel.LOW) }
 
     override suspend fun planNextStep(
         goal: String,

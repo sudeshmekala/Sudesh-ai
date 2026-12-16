@@ -223,6 +223,7 @@ class OverlayControlService : Service() {
                         val commandText by coordinator.commandText.collectAsStateWithLifecycle()
                         val sessionState by coordinator.sessionState.collectAsStateWithLifecycle()
                         val voiceState by coordinator.voiceState.collectAsStateWithLifecycle()
+                        val voiceNotice by coordinator.voiceStatusNotice.collectAsStateWithLifecycle()
                         val prefs by coordinator.preferences.collectAsStateWithLifecycle()
                         val teachHighlight by
                             coordinator.activeTeachHighlight.collectAsStateWithLifecycle()
@@ -233,9 +234,12 @@ class OverlayControlService : Service() {
                             voiceState = voiceState,
                             preferTeachMode = prefs.preferTeachMode,
                             activeTeachHighlight = teachHighlight,
+                            voiceStatusNotice = voiceNotice,
                             onCommandTextChanged = coordinator::onCommandTextChanged,
                             onToggleTeachMode = coordinator::updatePreferTeachMode,
-                            onVoiceClick = coordinator::onVoiceButtonPressed,
+                            onVoiceClick = {
+                                coordinator.onOverlayVoiceButtonPressed(this@OverlayControlService)
+                            },
                             onSubmitClick = { coordinator.submitCommand(attachedScreenshot = null) },
                             onStopClick = { coordinator.stopImmediately() },
                             onApproveConfirmation = coordinator::approvePendingAction,

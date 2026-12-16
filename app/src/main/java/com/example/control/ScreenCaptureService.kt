@@ -83,6 +83,8 @@ class ScreenCaptureService : Service() {
     private var imageReader: ImageReader? = null
     private var captureWidth: Int = 0
     private var captureHeight: Int = 0
+    @Volatile private var cachedBitmap: Bitmap? = null
+    private val bitmapLock = Any()
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private val projectionCallback =
@@ -148,7 +150,16 @@ class ScreenCaptureService : Service() {
                 } catch (e: Exception) {
                     Log.w(TAG, "acquireLatestImage failed", e)
                     null
-                } ?: return@withContext null
+                }
+
+            if (image == null) {
+                return@withContext synchronized(bitmapLock) {
+                    cachedBitmap?.takeIf { !it.isRecycled }?.let { bmp ->
+                        bmp.config?.let { cfg -> bmp.copy(cfg, false) }
+                            ?: bmp.copy(Bitmap.Config.ARGB_8888, false)
+                    }
+                }
+            }
 
             try {
                 val plane = image.planes.firstOrNull() ?: return@withContext null
@@ -164,13 +175,19 @@ class ScreenCaptureService : Service() {
                         Bitmap.Config.ARGB_8888,
                     )
                 fullBitmap.copyPixelsFromBuffer(buffer)
-                if (fullBitmap.width != captureWidth) {
-                    val cropped = Bitmap.createBitmap(fullBitmap, 0, 0, captureWidth, captureHeight)
-                    fullBitmap.recycle()
-                    cropped
-                } else {
-                    fullBitmap
+                val finalBitmap =
+                    if (fullBitmap.width != captureWidth) {
+                        val cropped = Bitmap.createBitmap(fullBitmap, 0, 0, captureWidth, captureHeight)
+                        fullBitmap.recycle()
+                        cropped
+                    } else {
+                        fullBitmap
+                    }
+                synchronized(bitmapLock) {
+                    cachedBitmap?.recycle()
+                    cachedBitmap = finalBitmap.copy(Bitmap.Config.ARGB_8888, false)
                 }
+                finalBitmap
             } catch (e: Exception) {
                 Log.e(TAG, "Failed converting ImageReader frame to Bitmap", e)
                 null
@@ -191,10 +208,10 @@ class ScreenCaptureService : Service() {
         projection.registerCallback(projectionCallback, mainHandler)
 
         val metrics = resources.displayMetrics
-        // Scale down capture slightly on high-res displays so AI payloads stay fast and crisp.
+        // Scale down capture on high-res displays so AI payloads stay fast and crisp.
         val rawW = metrics.widthPixels.coerceAtLeast(1)
         val rawH = metrics.heightPixels.coerceAtLeast(1)
-        val scale = if (maxOf(rawW, rawH) > 1280) 1280f / maxOf(rawW, rawH) else 1f
+        val scale = if (maxOf(rawW, rawH) > 896) 896f / maxOf(rawW, rawH) else 1f
         captureWidth = (rawW * scale).toInt().coerceAtLeast(2)
         captureHeight = (rawH * scale).toInt().coerceAtLeast(2)
 
@@ -224,6 +241,10 @@ class ScreenCaptureService : Service() {
         virtualDisplay = null
         imageReader?.close()
         imageReader = null
+        synchronized(bitmapLock) {
+            cachedBitmap?.recycle()
+            cachedBitmap = null
+        }
         mediaProjection?.unregisterCallback(projectionCallback)
         mediaProjection?.stop()
         mediaProjection = null
