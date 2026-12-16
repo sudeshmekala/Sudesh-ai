@@ -2,7 +2,10 @@ package com.example.model
 
 import android.graphics.Bitmap
 import android.util.Log
+import com.example.security.ensureReleaseAppCheckInstalled
+import com.example.security.refreshAppCheckTokenErrorOrNull
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Content
@@ -97,7 +100,7 @@ class FirebaseAssistantModelClient : AssistantModelClient {
                         ),
                     "appName" to
                         Schema.string(
-                            description = "App name when tool is open_app.",
+                            description = "App name when tool is open_app, or app to keep open when tool is clear_recents.",
                             nullable = true,
                         ),
                     "teachTitle" to
@@ -158,7 +161,7 @@ class FirebaseAssistantModelClient : AssistantModelClient {
                 5. SYSTEM & IN-APP ACTIONS:
                    - Use open_app with ONLY the clean app name in appName (e.g. "ChatGPT", NOT "chatgpt app"), preferring an exact name from installed_apps.
                    - After opening an app, use tap (or scroll/swipe then tap) on menus, 3-dot buttons, tabs, or options visible in the screenshot/observed_ui_text until the full goal is done, then return tool="done".
-                   - Use clear_recents to clear the recent apps screen, recents to open Recent Apps, notifications for Notifications, and quick_settings for Quick Settings.
+                   - Use clear_recents to clear the recent apps screen (optionally set appName to keep one app open, e.g. appName="Chrome" for "clear recent apps except Google Chrome"), recents to open Recent Apps, notifications for Notifications, and quick_settings for Quick Settings.
                    - When using type_text for a search or prompt box, pass normX/normY of the input box and set pressEnter=true if it should submit immediately.
                 6. COORDINATE SYSTEM: normX and normY are integers from 0 (left/top) to 1000 (right/bottom).
                 7. NO SCREENSHOT CASE: Even if has_screenshot=false, still execute open_app, back, home, recents, clear_recents, notifications, quick_settings, or tap/type_text using coordinates from observed_ui_text when PREFER_TEACH_MODE=false. Only use cannot_complete if visual screen info is truly required and unavailable.
@@ -191,6 +194,12 @@ class FirebaseAssistantModelClient : AssistantModelClient {
         observation: ScreenObservation,
         recentSteps: List<String>,
     ): ModelPlanResult {
+        try {
+            FirebaseApp.getInstance().applicationContext
+        } catch (_: Exception) {
+            null
+        }?.let { appCtx -> ensureReleaseAppCheckInstalled(appCtx) }
+
         val promptContent = buildPromptContent(goal, customInstructions, preferTeachMode, observation, recentSteps)
         return try {
             val (rawJson, modelName) = runWithFallback(promptContent)
@@ -206,17 +215,66 @@ class FirebaseAssistantModelClient : AssistantModelClient {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e(TAG, "AI planning failed", e)
-            val detail =
-                listOfNotNull(
-                        e.localizedMessage?.takeIf { it.isNotBlank() },
-                        e.cause?.localizedMessage?.takeIf { it.isNotBlank() && it != e.localizedMessage },
+            if (isAppCheckFailure(e)) {
+                Log.w(TAG, "App Check error from AI backend; refreshing App Check token and retrying", e)
+                val tokenError = refreshAppCheckTokenErrorOrNull()
+                if (tokenError == null) {
+                    return try {
+                        val (rawJson, modelName) = runWithFallback(promptContent)
+                        if (rawJson.isBlank()) {
+                            ModelPlanResult.Error("Model returned an empty response.")
+                        } else {
+                            ModelPlanResult.Success(step = parseStepJson(rawJson), modelUsed = modelName)
+                        }
+                    } catch (retryTimeout: TimeoutCancellationException) {
+                        ModelPlanResult.Error(
+                            "Request timed out after refreshing App Check token. Please try again.",
+                            isTransient = true,
+                        )
+                    } catch (retryCancelled: CancellationException) {
+                        throw retryCancelled
+                    } catch (retryErr: Exception) {
+                        Log.e(TAG, "AI planning failed even after App Check token refresh", retryErr)
+                        val detail = extractErrorDetail(retryErr)
+                        val msg =
+                            if (isAppCheckFailure(retryErr)) {
+                                "App Check token refreshed, but Firebase rejected it: $detail"
+                            } else {
+                                detail
+                            }
+                        ModelPlanResult.Error(msg)
+                    }
+                } else {
+                    Log.e(TAG, "App Check token refresh failed: $tokenError", e)
+                    return ModelPlanResult.Error(
+                        "App Check failed ($tokenError). Underlying: ${extractErrorDetail(e)}"
                     )
-                    .joinToString(" — ")
-                    .ifBlank { e::class.simpleName ?: "Failed to plan next step." }
-            ModelPlanResult.Error(detail)
+                }
+            }
+            Log.e(TAG, "AI planning failed", e)
+            ModelPlanResult.Error(extractErrorDetail(e))
         }
     }
+
+    private fun isAppCheckFailure(e: Throwable): Boolean {
+        var cur: Throwable? = e
+        while (cur != null) {
+            val msg = cur.message.orEmpty().lowercase()
+            if ("app check" in msg || "appcheck" in msg) {
+                return true
+            }
+            cur = cur.cause
+        }
+        return false
+    }
+
+    private fun extractErrorDetail(e: Throwable): String =
+        listOfNotNull(
+                e.localizedMessage?.takeIf { it.isNotBlank() },
+                e.cause?.localizedMessage?.takeIf { it.isNotBlank() && it != e.localizedMessage },
+            )
+            .joinToString(" — ")
+            .ifBlank { e::class.simpleName ?: "Failed to plan next step." }
 
     private suspend fun runWithFallback(promptContent: Content): Pair<String, String> {
         try {

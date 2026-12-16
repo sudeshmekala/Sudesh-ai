@@ -23,6 +23,7 @@ import com.example.MainActivity
 import com.example.R
 import com.example.engine.AssistantSessionState
 import com.example.engine.TabPilotSessionCoordinator
+import com.example.security.ensureReleaseAppCheckInstalled
 import com.example.ui.theme.TabPilotTheme
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -83,6 +84,7 @@ class OverlayControlService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        ensureReleaseAppCheckInstalled(applicationContext)
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         coordinator = TabPilotSessionCoordinator.getInstance(applicationContext)
         ensureNotificationChannel()

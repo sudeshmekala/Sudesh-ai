@@ -14,6 +14,7 @@ import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import com.example.security.ensureReleaseAppCheckInstalled
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -45,6 +46,7 @@ class TabPilotAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        ensureReleaseAppCheckInstalled(applicationContext)
         instance = this
         _isConnected.value = true
         Log.d(TAG, "TabPilotAccessibilityService connected")
@@ -309,30 +311,66 @@ class TabPilotAccessibilityService : AccessibilityService() {
         }
     }
 
-    suspend fun clearRecentApps(): ActionExecutionResult {
+    suspend fun clearRecentApps(exceptAppName: String? = null): ActionExecutionResult {
+        val keepLabel =
+            exceptAppName?.trim()?.takeIf { it.isNotEmpty() }?.let { requested ->
+                findMatchingLauncherAppLabel(requested)
+                    ?: return ActionExecutionResult.Failed(
+                        "Could not find installed app matching '$requested' to keep open."
+                    )
+            }
+
         val opened = performGlobalAction(GLOBAL_ACTION_RECENTS)
         if (!opened) {
             return ActionExecutionResult.Failed("Could not open Recent Apps screen.")
         }
         delay(650L)
 
-        val clearLabels = listOf("clear all", "close all", "clear recent", "dismiss all")
-        if (clickFirstMatchingNodeAcrossWindows(clearLabels)) {
-            return ActionExecutionResult.Success("Cleared recent apps")
-        }
+        val clearLabels = listOf("clear all", "close all", "clear recent", "dismiss all", "clear everything")
+        var cleared = clickFirstMatchingNodeAcrossWindows(clearLabels)
 
-        // On stock Android 12/13 tablets (Lenovo Tab M10 Plus), "Clear all" sits at the left end of the carousel.
-        val metrics = resources.displayMetrics
-        val w = metrics.widthPixels.toFloat().coerceAtLeast(100f)
-        val h = metrics.heightPixels.toFloat().coerceAtLeast(100f)
-        repeat(3) {
-            performSwipe(startX = w * 0.2f, startY = h * 0.5f, endX = w * 0.85f, endY = h * 0.5f, durationMs = 260L)
-            delay(380L)
-            if (clickFirstMatchingNodeAcrossWindows(clearLabels)) {
-                return ActionExecutionResult.Success("Cleared recent apps")
+        if (!cleared) {
+            // On stock Android 12/13 tablets (Lenovo Tab M10 Plus), "Clear all" sits at the left end of the carousel.
+            val metrics = resources.displayMetrics
+            val w = metrics.widthPixels.toFloat().coerceAtLeast(100f)
+            val h = metrics.heightPixels.toFloat().coerceAtLeast(100f)
+            for (attempt in 0 until 3) {
+                performSwipe(
+                    startX = w * 0.2f,
+                    startY = h * 0.5f,
+                    endX = w * 0.85f,
+                    endY = h * 0.5f,
+                    durationMs = 260L,
+                )
+                delay(380L)
+                if (clickFirstMatchingNodeAcrossWindows(clearLabels)) {
+                    cleared = true
+                    break
+                }
             }
         }
-        return ActionExecutionResult.Success("Opened Recent Apps (tap Clear all or swipe cards up if hidden)")
+
+        if (!cleared) {
+            return if (keepLabel != null) {
+                ActionExecutionResult.Success(
+                    "Opened Recent Apps (couldn't find Clear all automatically; keeping $keepLabel)"
+                )
+            } else {
+                ActionExecutionResult.Success(
+                    "Opened Recent Apps (tap Clear all or swipe cards up if hidden)"
+                )
+            }
+        }
+
+        if (keepLabel != null) {
+            delay(350L)
+            return when (val relaunch = openAppByName(keepLabel)) {
+                is ActionExecutionResult.Success ->
+                    ActionExecutionResult.Success("Cleared recent apps except $keepLabel")
+                else -> relaunch
+            }
+        }
+        return ActionExecutionResult.Success("Cleared recent apps")
     }
 
     private suspend fun clickFirstMatchingNodeAcrossWindows(queries: List<String>): Boolean {

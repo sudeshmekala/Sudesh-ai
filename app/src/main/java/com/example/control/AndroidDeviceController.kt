@@ -132,6 +132,22 @@ class AndroidDeviceController(private val context: Context) : DeviceController {
             return null
         }
 
+        val clearExceptMatch =
+            Regex(
+                "^(?:please\\s+)?(?:clear|close)(?:\\s+all)?\\s+recents?(?:\\s+apps?|\\s+screen)?\\s+(?:except|but|keep|keeping)\\s+(.+)$"
+            ).matchEntire(lower)
+        if (clearExceptMatch != null) {
+            val rawKeep = clearExceptMatch.groupValues[1].trim()
+            val matchedLabel = a11yService.findMatchingLauncherAppLabel(rawKeep) ?: return null
+            return PlannedToolStep(
+                tool = AssistantToolType.CLEAR_RECENTS,
+                summary = "Clear recent apps except $matchedLabel",
+                targetLabel = matchedLabel,
+                appName = matchedLabel,
+                reasoning = "Direct selective recent apps clear keeping '$matchedLabel'.",
+            )
+        }
+
         val openPrefixRegex = Regex("^(?:please\\s+)?(?:open|launch|start|run)\\s+.+")
         if (!openPrefixRegex.matches(lower)) {
             return null
@@ -229,7 +245,7 @@ class AndroidDeviceController(private val context: Context) : DeviceController {
                     "Recent Apps",
                 )
 
-            AssistantToolType.CLEAR_RECENTS -> a11yService.clearRecentApps()
+            AssistantToolType.CLEAR_RECENTS -> a11yService.clearRecentApps(step.appName)
 
             AssistantToolType.NOTIFICATIONS ->
                 a11yService.performGlobalNavigation(

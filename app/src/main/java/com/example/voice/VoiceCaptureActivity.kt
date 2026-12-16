@@ -49,6 +49,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.engine.TabPilotSessionCoordinator
+import com.example.security.ensureReleaseAppCheckInstalled
 import com.example.ui.theme.CoralStop
 import com.example.ui.theme.CyanContainer
 import com.example.ui.theme.CyanElectric
@@ -86,6 +87,7 @@ class VoiceCaptureActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ensureReleaseAppCheckInstalled(applicationContext)
         setContent {
             val micPermissionLauncher =
                 rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {

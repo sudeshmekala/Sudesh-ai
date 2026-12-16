@@ -266,6 +266,13 @@ class AssistantSessionEngine(
                 " message ",
             )
         if (compoundMarkers.any { it in lower }) return false
+        if (
+            Regex(
+                "^(?:please\\s+)?(?:clear|close)(?:\\s+all)?\\s+recents?(?:\\s+apps?|\\s+screen)?\\s+(?:except|but|keep|keeping)\\s+.+$"
+            ).matches(lower)
+        ) {
+            return true
+        }
         return Regex("^(?:please\\s+)?(?:open|launch|start|run)\\s+.+").matches(lower)
     }
 
