@@ -211,7 +211,7 @@ class ScreenCaptureService : Service() {
         // Scale down capture on high-res displays so AI payloads stay fast and crisp.
         val rawW = metrics.widthPixels.coerceAtLeast(1)
         val rawH = metrics.heightPixels.coerceAtLeast(1)
-        val scale = if (maxOf(rawW, rawH) > 896) 896f / maxOf(rawW, rawH) else 1f
+        val scale = if (maxOf(rawW, rawH) > 640) 640f / maxOf(rawW, rawH) else 1f
         captureWidth = (rawW * scale).toInt().coerceAtLeast(2)
         captureHeight = (rawH * scale).toInt().coerceAtLeast(2)
 

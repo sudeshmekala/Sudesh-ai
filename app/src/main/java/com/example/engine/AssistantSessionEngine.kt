@@ -135,6 +135,28 @@ class AssistantSessionEngine(
 
     private suspend fun continueLiveLoop(goal: String, controller: DeviceController) {
         try {
+            if (!activePreferTeachMode && stepCounter == 1) {
+                val fastStep = controller.tryFastDirectStep(goal)
+                if (fastStep != null) {
+                    recentSteps.add("${fastStep.tool.wireName}: ${fastStep.summary}")
+                    val shouldContinue =
+                        handlePlannedStep(
+                            goal = goal,
+                            stepNumber = stepCounter,
+                            step = fastStep,
+                            modelUsed = "instant-local",
+                            observation = ScreenObservation(),
+                            executeOnDevice = true,
+                            isLiveSession = true,
+                        )
+                    if (!shouldContinue || isSingleIntentLaunchOrNavGoal(goal)) {
+                        return
+                    }
+                    stepCounter += 1
+                    delay(maxOf(activeActionSpeed.stepDelayMs, 650L))
+                }
+            }
+
             while (stepCounter <= MAX_STEPS_PER_SESSION) {
                 currentCoroutineContext().ensureActive()
                 _sessionState.value = AssistantSessionState.Observing(goal, stepCounter)
@@ -151,8 +173,22 @@ class AssistantSessionEngine(
                     )
                 if (!shouldContinue) return
 
+                val lastState = _sessionState.value as? AssistantSessionState.StepPlanned
+                if (lastState != null &&
+                    lastState.step.tool == AssistantToolType.OPEN_APP &&
+                    isSingleIntentLaunchOrNavGoal(goal)
+                ) {
+                    return
+                }
+
                 stepCounter += 1
-                delay(activeActionSpeed.stepDelayMs)
+                val stepPause =
+                    if (lastState?.step?.tool == AssistantToolType.OPEN_APP) {
+                        maxOf(activeActionSpeed.stepDelayMs, 650L)
+                    } else {
+                        activeActionSpeed.stepDelayMs
+                    }
+                delay(stepPause)
             }
 
             logAction(
@@ -174,6 +210,31 @@ class AssistantSessionEngine(
             _sessionState.value =
                 AssistantSessionState.Error(e.localizedMessage ?: "Live control loop error.")
         }
+    }
+
+    private fun isSingleIntentLaunchOrNavGoal(goal: String): Boolean {
+        val lower = goal.trim().lowercase().replace(Regex("[.!?]+$"), "").trim()
+        if (lower in setOf("back", "go back", "navigate back", "home", "go home", "go to home", "home screen")) {
+            return true
+        }
+        val compoundMarkers =
+            listOf(
+                " and ",
+                " then ",
+                " to ",
+                " search ",
+                " tap ",
+                " click ",
+                " type ",
+                " ask ",
+                " scroll ",
+                " write ",
+                " send ",
+                " delete ",
+                " message ",
+            )
+        if (compoundMarkers.any { it in lower }) return false
+        return Regex("^(?:please\\s+)?(?:open|launch|start|run)\\s+.+").matches(lower)
     }
 
     /**

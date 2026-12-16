@@ -27,6 +27,68 @@ class AndroidDeviceController(private val context: Context) : DeviceController {
             screenWidthPx = snapshot?.screenWidthPx ?: metrics.widthPixels.coerceAtLeast(1),
             screenHeightPx = snapshot?.screenHeightPx ?: metrics.heightPixels.coerceAtLeast(1),
             targetFieldIsPassword = snapshot?.focusedOrVisiblePasswordField ?: false,
+            installedApps = a11yService?.listInstalledAppLabels().orEmpty(),
+        )
+    }
+
+    override suspend fun tryFastDirectStep(goal: String): PlannedToolStep? {
+        val a11yService = TabPilotAccessibilityService.instance ?: return null
+        val lower = goal.trim().lowercase().replace(Regex("[.!?]+$"), "").trim()
+        if (lower.isEmpty()) return null
+
+        if (lower in setOf("back", "go back", "navigate back")) {
+            return PlannedToolStep(
+                tool = AssistantToolType.BACK,
+                summary = "Go Back",
+                targetLabel = "Back",
+                reasoning = "Direct navigation command.",
+            )
+        }
+        if (lower in setOf("home", "go home", "go to home", "home screen")) {
+            return PlannedToolStep(
+                tool = AssistantToolType.HOME,
+                summary = "Go to Home screen",
+                targetLabel = "Home",
+                reasoning = "Direct navigation command.",
+            )
+        }
+
+        val compoundMarkers =
+            listOf(
+                " and ",
+                " then ",
+                " to ",
+                " search ",
+                " tap ",
+                " click ",
+                " type ",
+                " ask ",
+                " scroll ",
+                " write ",
+                " send ",
+                " delete ",
+                " message ",
+                " setting",
+                " wi-fi",
+                " wifi",
+                " bluetooth",
+            )
+        if (compoundMarkers.any { it in lower }) {
+            return null
+        }
+
+        val openPrefixRegex = Regex("^(?:please\\s+)?(?:open|launch|start|run)\\s+.+")
+        if (!openPrefixRegex.matches(lower)) {
+            return null
+        }
+
+        val matchedLabel = a11yService.findMatchingLauncherAppLabel(lower) ?: return null
+        return PlannedToolStep(
+            tool = AssistantToolType.OPEN_APP,
+            summary = "Open $matchedLabel",
+            targetLabel = matchedLabel,
+            appName = matchedLabel,
+            reasoning = "Instant launch of installed app '$matchedLabel'.",
         )
     }
 

@@ -51,6 +51,7 @@ data class ScreenObservation(
     val screenWidthPx: Int = 1200,
     val screenHeightPx: Int = 2000,
     val targetFieldIsPassword: Boolean = false,
+    val installedApps: List<String> = emptyList(),
 )
 
 data class PlannedToolStep(

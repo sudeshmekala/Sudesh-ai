@@ -235,11 +235,69 @@ class TabPilotAccessibilityService : AccessibilityService() {
         }
     }
 
+    fun listInstalledAppLabels(limit: Int = 35): List<String> {
+        val launcherIntent =
+            Intent(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) }
+        val activities =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.queryIntentActivities(
+                    launcherIntent,
+                    PackageManager.ResolveInfoFlags.of(0L),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.queryIntentActivities(launcherIntent, 0)
+            }
+        return activities
+            .asSequence()
+            .filter { it.activityInfo.packageName != packageName }
+            .map { it.loadLabel(packageManager).toString().trim() }
+            .filter { it.isNotEmpty() }
+            .distinctBy { it.lowercase() }
+            .sortedBy { it.lowercase() }
+            .take(limit)
+            .toList()
+    }
+
+    fun findMatchingLauncherAppLabel(appName: String): String? {
+        val match = findMatchingLauncherActivity(appName) ?: return null
+        return match.loadLabel(packageManager).toString().trim()
+    }
+
     fun openAppByName(appName: String): ActionExecutionResult {
-        val query = appName.trim().lowercase()
-        if (query.isEmpty()) {
-            return ActionExecutionResult.Failed("App name was empty.")
+        val match = findMatchingLauncherActivity(appName)
+            ?: return ActionExecutionResult.Failed("Could not find installed app matching '$appName'.")
+
+        val label = match.loadLabel(packageManager).toString().trim().ifEmpty { appName }
+        val launchIntent = packageManager.getLaunchIntentForPackage(match.activityInfo.packageName)
+            ?: return ActionExecutionResult.Failed("App '$label' has no launchable screen.")
+
+        launchIntent.addFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+        )
+        return try {
+            startActivity(launchIntent)
+            ActionExecutionResult.Success("Opened $label")
+        } catch (primaryError: Exception) {
+            try {
+                applicationContext.startActivity(launchIntent)
+                ActionExecutionResult.Success("Opened $label")
+            } catch (fallbackError: Exception) {
+                Log.e(TAG, "Failed launching $label", fallbackError)
+                ActionExecutionResult.Failed(
+                    "Android blocked opening $label: ${fallbackError.localizedMessage ?: primaryError.localizedMessage ?: "unknown error"}"
+                )
+            }
         }
+    }
+
+    private fun findMatchingLauncherActivity(
+        rawQuery: String,
+    ): android.content.pm.ResolveInfo? {
+        val normalizedQuery = normalizeAppQuery(rawQuery)
+        if (normalizedQuery.isEmpty()) return null
+        val compactQuery = normalizedQuery.replace(Regex("[^a-z0-9]"), "")
+
         val pm = packageManager
         val launcherIntent =
             Intent(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) }
@@ -251,26 +309,46 @@ class TabPilotAccessibilityService : AccessibilityService() {
                 pm.queryIntentActivities(launcherIntent, 0)
             }
 
-        val match =
-            activities.firstOrNull {
-                it.loadLabel(pm).toString().trim().equals(query, ignoreCase = true)
+        val candidates =
+            activities.filter { it.activityInfo.packageName != packageName }.map { info ->
+                val label = info.loadLabel(pm).toString().trim()
+                val lowerLabel = label.lowercase()
+                val compactLabel = lowerLabel.replace(Regex("[^a-z0-9]"), "")
+                val pkgLower = info.activityInfo.packageName.lowercase()
+                Triple(info, lowerLabel, compactLabel to pkgLower)
             }
-                ?: activities.firstOrNull {
-                    it.loadLabel(pm).toString().trim().lowercase().contains(query)
+
+        return candidates.firstOrNull { (_, lowerLabel, _) -> lowerLabel == normalizedQuery }?.first
+            ?: candidates
+                .firstOrNull { (_, _, compactAndPkg) ->
+                    compactQuery.isNotEmpty() && compactAndPkg.first == compactQuery
                 }
+                ?.first
+            ?: candidates
+                .firstOrNull { (_, lowerLabel, _) ->
+                    lowerLabel.contains(normalizedQuery) || normalizedQuery.contains(lowerLabel)
+                }
+                ?.first
+            ?: candidates
+                .firstOrNull { (_, _, compactAndPkg) ->
+                    val (compactLabel, pkgLower) = compactAndPkg
+                    compactQuery.length >= 3 &&
+                        (compactLabel.contains(compactQuery) ||
+                            compactQuery.contains(compactLabel) ||
+                            pkgLower.contains(compactQuery))
+                }
+                ?.first
+    }
 
-        if (match == null) {
-            return ActionExecutionResult.Failed("Could not find installed app matching '$appName'.")
-        }
-
-        val launchIntent = pm.getLaunchIntentForPackage(match.activityInfo.packageName)
-        return if (launchIntent != null) {
-            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            startActivity(launchIntent)
-            ActionExecutionResult.Success("Opened ${match.loadLabel(pm)}")
-        } else {
-            ActionExecutionResult.Failed("App '${match.loadLabel(pm)}' has no launchable screen.")
-        }
+    private fun normalizeAppQuery(raw: String): String {
+        val stripped =
+            raw.trim()
+                .lowercase()
+                .replace(Regex("^(?:please\\s+)?(?:open|launch|start|run)\\s+"), "")
+                .replace(Regex("^the\\s+"), "")
+                .replace(Regex("\\s+(?:app|application|please)$"), "")
+                .trim()
+        return stripped
     }
 
     suspend fun captureAccessibilityScreenshot(): Bitmap? {
@@ -289,7 +367,23 @@ class TabPilotAccessibilityService : AccessibilityService() {
                         val softwareCopy = hwBitmap?.copy(Bitmap.Config.ARGB_8888, false)
                         hwBitmap?.recycle()
                         screenshot.hardwareBuffer.close()
-                        if (cont.isActive) cont.resume(softwareCopy)
+                        val scaled =
+                            if (softwareCopy != null) {
+                                val maxDim = maxOf(softwareCopy.width, softwareCopy.height)
+                                if (maxDim > 640) {
+                                    val ratio = 640f / maxDim.toFloat()
+                                    val targetW = (softwareCopy.width * ratio).toInt().coerceAtLeast(1)
+                                    val targetH = (softwareCopy.height * ratio).toInt().coerceAtLeast(1)
+                                    val resized = Bitmap.createScaledBitmap(softwareCopy, targetW, targetH, true)
+                                    if (resized !== softwareCopy) softwareCopy.recycle()
+                                    resized
+                                } else {
+                                    softwareCopy
+                                }
+                            } else {
+                                null
+                            }
+                        if (cont.isActive) cont.resume(scaled)
                     }
 
                     override fun onFailure(errorCode: Int) {

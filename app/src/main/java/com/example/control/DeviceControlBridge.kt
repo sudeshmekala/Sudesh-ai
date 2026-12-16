@@ -28,4 +28,6 @@ interface DeviceController {
     suspend fun captureCurrentObservation(): ScreenObservation
 
     suspend fun executeStep(step: PlannedToolStep, screenWidthPx: Int, screenHeightPx: Int): ActionExecutionResult
+
+    suspend fun tryFastDirectStep(goal: String): PlannedToolStep? = null
 }

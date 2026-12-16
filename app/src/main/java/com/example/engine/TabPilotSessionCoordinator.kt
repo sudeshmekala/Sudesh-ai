@@ -238,20 +238,28 @@ class TabPilotSessionCoordinator(
                     )
                 } else {
                     val metrics = appContext.resources.displayMetrics
+                    val liveBitmap =
+                        attachedScreenshot ?: ScreenCaptureService.instance?.captureLatestBitmap()
                     val observation =
                         ScreenObservation(
-                            screenshot = attachedScreenshot,
+                            screenshot = liveBitmap,
                             activeAppName =
-                                if (attachedScreenshot != null) "Attached Tablet Screenshot"
-                                else "TabPilot Console",
-                            screenTextSummary =
-                                if (attachedScreenshot != null) {
-                                    "User attached a screenshot (${attachedScreenshot.width}x${attachedScreenshot.height}) for visual analysis."
-                                } else {
-                                    "Accessibility Service is not enabled yet; preview planning only."
+                                when {
+                                    attachedScreenshot != null -> "Attached Tablet Screenshot"
+                                    liveBitmap != null -> "Live Tablet Screen (Preview)"
+                                    else -> "TabPilot Console"
                                 },
-                            screenWidthPx = attachedScreenshot?.width ?: metrics.widthPixels,
-                            screenHeightPx = attachedScreenshot?.height ?: metrics.heightPixels,
+                            screenTextSummary =
+                                when {
+                                    attachedScreenshot != null ->
+                                        "User attached a screenshot (${attachedScreenshot.width}x${attachedScreenshot.height}) for visual analysis."
+                                    liveBitmap != null ->
+                                        "Live screen captured (${liveBitmap.width}x${liveBitmap.height}), Accessibility Service is off (Teach/Preview only)."
+                                    else ->
+                                        "Accessibility Service is not enabled yet; preview planning only."
+                                },
+                            screenWidthPx = liveBitmap?.width ?: metrics.widthPixels,
+                            screenHeightPx = liveBitmap?.height ?: metrics.heightPixels,
                         )
                     engine.runTypedCommand(
                         goal = goal,

@@ -225,6 +225,7 @@ class OverlayControlService : Service() {
                         val voiceState by coordinator.voiceState.collectAsStateWithLifecycle()
                         val voiceNotice by coordinator.voiceStatusNotice.collectAsStateWithLifecycle()
                         val prefs by coordinator.preferences.collectAsStateWithLifecycle()
+                        val caps by coordinator.capabilitiesStatus.collectAsStateWithLifecycle()
                         val teachHighlight by
                             coordinator.activeTeachHighlight.collectAsStateWithLifecycle()
 
@@ -235,6 +236,13 @@ class OverlayControlService : Service() {
                             preferTeachMode = prefs.preferTeachMode,
                             activeTeachHighlight = teachHighlight,
                             voiceStatusNotice = voiceNotice,
+                            canControlScreen = caps.canControlScreen,
+                            onOpenAccessibilitySettings = {
+                                val settingsIntent =
+                                    Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                startActivity(settingsIntent)
+                            },
                             onCommandTextChanged = coordinator::onCommandTextChanged,
                             onToggleTeachMode = coordinator::updatePreferTeachMode,
                             onVoiceClick = {

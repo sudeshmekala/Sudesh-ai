@@ -138,6 +138,8 @@ fun FloatingControlPanel(
     preferTeachMode: Boolean,
     activeTeachHighlight: PlannedToolStep?,
     voiceStatusNotice: String? = null,
+    canControlScreen: Boolean = true,
+    onOpenAccessibilitySettings: () -> Unit = {},
     onCommandTextChanged: (String) -> Unit,
     onToggleTeachMode: (Boolean) -> Unit,
     onVoiceClick: () -> Unit,
@@ -222,6 +224,40 @@ fun FloatingControlPanel(
                         contentDescription = "Minimize floating panel",
                         tint = TextSecondary,
                     )
+                }
+            }
+
+            if (!canControlScreen) {
+                Surface(
+                    color = AmberContainer,
+                    shape = MaterialTheme.shapes.small,
+                    border = BorderStroke(1.dp, AmberTeach.copy(alpha = 0.7f)),
+                    modifier = Modifier.fillMaxWidth().testTag("overlay_accessibility_banner"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "Accessibility is OFF — only Teach/Preview runs.",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = AmberTeach,
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedButton(
+                            onClick = onOpenAccessibilitySettings,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            border = BorderStroke(1.dp, AmberTeach),
+                            modifier = Modifier.minimumInteractiveComponentSize(),
+                        ) {
+                            Text(
+                                text = "Enable",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = AmberTeach,
+                            )
+                        }
+                    }
                 }
             }
 
@@ -430,14 +466,14 @@ fun FloatingControlPanel(
                     Icon(
                         imageVector = Icons.Filled.School,
                         contentDescription = null,
-                        tint = AmberTeach,
+                        tint = if (preferTeachMode) AmberTeach else TextSecondary,
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Teach",
+                        text = if (preferTeachMode) "Teach Only" else "Teach",
                         style = MaterialTheme.typography.labelLarge,
-                        color = TextPrimary,
+                        color = if (preferTeachMode) AmberTeach else TextPrimary,
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Switch(
