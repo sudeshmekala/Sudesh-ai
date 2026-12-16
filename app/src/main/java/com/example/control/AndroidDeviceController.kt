@@ -52,6 +52,61 @@ class AndroidDeviceController(private val context: Context) : DeviceController {
                 reasoning = "Direct navigation command.",
             )
         }
+        if (
+            lower in
+                setOf(
+                    "clear recent",
+                    "clear recents",
+                    "clear recent screen",
+                    "clear recent apps",
+                    "close all recent apps",
+                    "close recent apps",
+                    "close all apps",
+                )
+        ) {
+            return PlannedToolStep(
+                tool = AssistantToolType.CLEAR_RECENTS,
+                summary = "Clear recent apps screen",
+                targetLabel = "Clear all",
+                reasoning = "Direct recent apps clear command.",
+            )
+        }
+        if (
+            lower in
+                setOf(
+                    "recents",
+                    "recent",
+                    "recent apps",
+                    "recent screen",
+                    "open recents",
+                    "open recent apps",
+                    "open recent screen",
+                    "show recents",
+                )
+        ) {
+            return PlannedToolStep(
+                tool = AssistantToolType.RECENTS,
+                summary = "Open Recent Apps screen",
+                targetLabel = "Recent Apps",
+                reasoning = "Direct recents navigation command.",
+            )
+        }
+        if (lower in setOf("notifications", "open notifications", "show notifications", "notification shade")) {
+            return PlannedToolStep(
+                tool = AssistantToolType.NOTIFICATIONS,
+                summary = "Open Notifications panel",
+                targetLabel = "Notifications",
+                reasoning = "Direct notifications command.",
+            )
+        }
+        if (lower in setOf("quick settings", "open quick settings", "show quick settings")) {
+            return PlannedToolStep(
+                tool = AssistantToolType.QUICK_SETTINGS,
+                summary = "Open Quick Settings",
+                targetLabel = "Quick Settings",
+                reasoning = "Direct quick settings command.",
+            )
+        }
 
         val compoundMarkers =
             listOf(
@@ -106,7 +161,7 @@ class AndroidDeviceController(private val context: Context) : DeviceController {
         return when (step.tool) {
             AssistantToolType.TAP -> {
                 val p = CoordinateMapper.toPixelPoint(step.normX, step.normY, screenWidthPx, screenHeightPx)
-                a11yService.performTap(p.x, p.y)
+                a11yService.performTap(p.x, p.y, targetLabel = step.targetLabel)
             }
 
             AssistantToolType.DOUBLE_TAP -> {
@@ -148,7 +203,12 @@ class AndroidDeviceController(private val context: Context) : DeviceController {
                     } else {
                         null
                     }
-                a11yService.typeTextSafely(text, targetPoint?.x, targetPoint?.y)
+                a11yService.typeTextSafely(
+                    text = text,
+                    targetX = targetPoint?.x,
+                    targetY = targetPoint?.y,
+                    pressEnter = step.pressEnter,
+                )
             }
 
             AssistantToolType.BACK ->
@@ -161,6 +221,26 @@ class AndroidDeviceController(private val context: Context) : DeviceController {
                 a11yService.performGlobalNavigation(
                     AccessibilityService.GLOBAL_ACTION_HOME,
                     "Home",
+                )
+
+            AssistantToolType.RECENTS ->
+                a11yService.performGlobalNavigation(
+                    AccessibilityService.GLOBAL_ACTION_RECENTS,
+                    "Recent Apps",
+                )
+
+            AssistantToolType.CLEAR_RECENTS -> a11yService.clearRecentApps()
+
+            AssistantToolType.NOTIFICATIONS ->
+                a11yService.performGlobalNavigation(
+                    AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS,
+                    "Notifications",
+                )
+
+            AssistantToolType.QUICK_SETTINGS ->
+                a11yService.performGlobalNavigation(
+                    AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS,
+                    "Quick Settings",
                 )
 
             AssistantToolType.OPEN_APP -> {

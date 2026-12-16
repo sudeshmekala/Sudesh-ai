@@ -13,7 +13,9 @@ import android.util.Log
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,7 +23,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
 private const val TAG = "TabPilotA11yService"
-private const val MAX_COLLECTED_NODES = 60
+private const val MAX_COLLECTED_NODES = 100
 
 data class AccessibilitySnapshot(
     val activePackage: String,
@@ -73,7 +75,7 @@ class TabPilotAccessibilityService : AccessibilityService() {
         val metrics = resources.displayMetrics
         val width = metrics.widthPixels.coerceAtLeast(1)
         val height = metrics.heightPixels.coerceAtLeast(1)
-        val root = rootInActiveWindow
+        val root = findTargetAppRoot()
         if (root == null) {
             return AccessibilitySnapshot(
                 activePackage = "Unknown",
@@ -99,6 +101,45 @@ class TabPilotAccessibilityService : AccessibilityService() {
         )
     }
 
+    private fun findTargetAppRoot(): AccessibilityNodeInfo? {
+        val allWindows =
+            try {
+                windows.orEmpty()
+            } catch (_: Exception) {
+                emptyList()
+            }
+
+        val appRoot =
+            allWindows
+                .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+                .sortedByDescending { it.layer }
+                .mapNotNull { it.root }
+                .firstOrNull { root ->
+                    val pkg = root.packageName?.toString()
+                    !pkg.isNullOrBlank() && pkg != packageName
+                }
+        if (appRoot != null) return appRoot
+
+        val nonSelfRoot =
+            allWindows
+                .sortedByDescending { it.layer }
+                .mapNotNull { it.root }
+                .firstOrNull { root ->
+                    val pkg = root.packageName?.toString()
+                    !pkg.isNullOrBlank() && pkg != packageName && pkg != "com.android.systemui"
+                }
+        if (nonSelfRoot != null) return nonSelfRoot
+
+        val anyNonSelfRoot =
+            allWindows
+                .sortedByDescending { it.layer }
+                .mapNotNull { it.root }
+                .firstOrNull { root -> root.packageName?.toString() != packageName }
+        if (anyNonSelfRoot != null) return anyNonSelfRoot
+
+        return rootInActiveWindow
+    }
+
     private fun traverseNodes(
         node: AccessibilityNodeInfo,
         width: Int,
@@ -117,7 +158,11 @@ class TabPilotAccessibilityService : AccessibilityService() {
             node.text?.toString()?.trim().takeUnless { it.isNullOrEmpty() }
                 ?: node.contentDescription?.toString()?.trim().takeUnless { it.isNullOrEmpty() }
         val interesting =
-            node.isClickable || node.isEditable || node.isCheckable || !label.isNullOrEmpty()
+            node.isClickable ||
+                node.isEditable ||
+                node.isCheckable ||
+                node.isScrollable ||
+                !label.isNullOrEmpty()
 
         if (interesting && node.isVisibleToUser) {
             val rect = Rect()
@@ -125,11 +170,14 @@ class TabPilotAccessibilityService : AccessibilityService() {
             val normX = (((rect.centerX().toFloat() / width) * 1000).toInt()).coerceIn(0, 1000)
             val normY = (((rect.centerY().toFloat() / height) * 1000).toInt()).coerceIn(0, 1000)
             val safeLabel = if (isPassword) "[PASSWORD_FIELD]" else (label ?: "(unlabeled)")
+            @Suppress("DEPRECATION")
+            val checkedFlag = node.isChecked
             val flags = buildString {
                 if (node.isClickable) append("tap ")
                 if (node.isEditable) append("edit ")
+                if (node.isScrollable) append("scroll ")
                 if (isPassword) append("password ")
-                if (node.isChecked) append("checked ")
+                if (checkedFlag) append("checked ")
             }.trim()
             lines.add("[$safeLabel] ($normX,$normY) {$flags}")
         }
@@ -142,13 +190,26 @@ class TabPilotAccessibilityService : AccessibilityService() {
         }
     }
 
-    suspend fun performTap(x: Float, y: Float): ActionExecutionResult =
-        dispatchPathGesture(
-            path = Path().apply { moveTo(x, y) },
-            startTimeMs = 0L,
-            durationMs = 80L,
-            actionLabel = "Tap (${x.toInt()}, ${y.toInt()})",
-        )
+    suspend fun performTap(
+        x: Float,
+        y: Float,
+        targetLabel: String? = null,
+    ): ActionExecutionResult {
+        val gestureResult =
+            dispatchPathGesture(
+                path = Path().apply { moveTo(x, y) },
+                startTimeMs = 0L,
+                durationMs = 80L,
+                actionLabel = "Tap (${x.toInt()}, ${y.toInt()})",
+            )
+        if (gestureResult is ActionExecutionResult.Success) {
+            return gestureResult
+        }
+        if (!targetLabel.isNullOrBlank() && clickNodeByLabel(targetLabel)) {
+            return ActionExecutionResult.Success("Clicked $targetLabel")
+        }
+        return gestureResult
+    }
 
     suspend fun performDoubleTap(x: Float, y: Float): ActionExecutionResult {
         val first = performTap(x, y)
@@ -192,14 +253,24 @@ class TabPilotAccessibilityService : AccessibilityService() {
         text: String,
         targetX: Float?,
         targetY: Float?,
+        pressEnter: Boolean = false,
     ): ActionExecutionResult {
-        val root =
-            rootInActiveWindow
+        var root =
+            findTargetAppRoot()
                 ?: return ActionExecutionResult.Failed("No active window to type into.")
 
-        val editableNode =
+        var editableNode =
             findFocusedEditableNode(root)
                 ?: findEditableNodeNear(root, targetX, targetY)
+
+        if (editableNode == null && targetX != null && targetY != null) {
+            performTap(targetX, targetY)
+            delay(250L)
+            root = findTargetAppRoot() ?: root
+            editableNode =
+                findFocusedEditableNode(root)
+                    ?: findEditableNodeNear(root, targetX, targetY)
+        }
 
         if (editableNode == null) {
             return ActionExecutionResult.Failed(
@@ -219,11 +290,14 @@ class TabPilotAccessibilityService : AccessibilityService() {
                 putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
             }
         val ok = editableNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-        return if (ok) {
-            ActionExecutionResult.Success("Typed text into field")
-        } else {
-            ActionExecutionResult.Failed("Target field rejected automated text input.")
+        if (!ok) {
+            return ActionExecutionResult.Failed("Target field rejected automated text input.")
         }
+        if (pressEnter && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            delay(100L)
+            editableNode.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+        }
+        return ActionExecutionResult.Success("Typed text into field")
     }
 
     fun performGlobalNavigation(globalAction: Int, label: String): ActionExecutionResult {
@@ -233,6 +307,92 @@ class TabPilotAccessibilityService : AccessibilityService() {
         } else {
             ActionExecutionResult.Failed("Failed to execute $label")
         }
+    }
+
+    suspend fun clearRecentApps(): ActionExecutionResult {
+        val opened = performGlobalAction(GLOBAL_ACTION_RECENTS)
+        if (!opened) {
+            return ActionExecutionResult.Failed("Could not open Recent Apps screen.")
+        }
+        delay(650L)
+
+        val clearLabels = listOf("clear all", "close all", "clear recent", "dismiss all")
+        if (clickFirstMatchingNodeAcrossWindows(clearLabels)) {
+            return ActionExecutionResult.Success("Cleared recent apps")
+        }
+
+        // On stock Android 12/13 tablets (Lenovo Tab M10 Plus), "Clear all" sits at the left end of the carousel.
+        val metrics = resources.displayMetrics
+        val w = metrics.widthPixels.toFloat().coerceAtLeast(100f)
+        val h = metrics.heightPixels.toFloat().coerceAtLeast(100f)
+        repeat(3) {
+            performSwipe(startX = w * 0.2f, startY = h * 0.5f, endX = w * 0.85f, endY = h * 0.5f, durationMs = 260L)
+            delay(380L)
+            if (clickFirstMatchingNodeAcrossWindows(clearLabels)) {
+                return ActionExecutionResult.Success("Cleared recent apps")
+            }
+        }
+        return ActionExecutionResult.Success("Opened Recent Apps (tap Clear all or swipe cards up if hidden)")
+    }
+
+    private suspend fun clickFirstMatchingNodeAcrossWindows(queries: List<String>): Boolean {
+        val allRoots =
+            try {
+                windows.orEmpty().mapNotNull { it.root }
+            } catch (_: Exception) {
+                listOfNotNull(rootInActiveWindow)
+            }
+        for (root in allRoots) {
+            if (root.packageName?.toString() == packageName) continue
+            val match = findNodeMatchingAnyLabel(root, queries) ?: continue
+            var clickable: AccessibilityNodeInfo? = match
+            while (clickable != null && !clickable.isClickable) {
+                clickable = clickable.parent
+            }
+            if (clickable != null && clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                return true
+            }
+            val rect = Rect()
+            match.getBoundsInScreen(rect)
+            if (!rect.isEmpty) {
+                val res =
+                    dispatchPathGesture(
+                        path = Path().apply { moveTo(rect.centerX().toFloat(), rect.centerY().toFloat()) },
+                        startTimeMs = 0L,
+                        durationMs = 80L,
+                        actionLabel = "Click ${match.text ?: match.contentDescription ?: "button"}",
+                    )
+                if (res is ActionExecutionResult.Success) return true
+            }
+        }
+        return false
+    }
+
+    private fun clickNodeByLabel(targetLabel: String): Boolean {
+        val root = findTargetAppRoot() ?: return false
+        val match = findNodeMatchingAnyLabel(root, listOf(targetLabel.trim().lowercase())) ?: return false
+        var clickable: AccessibilityNodeInfo? = match
+        while (clickable != null && !clickable.isClickable) {
+            clickable = clickable.parent
+        }
+        return clickable?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+    }
+
+    private fun findNodeMatchingAnyLabel(
+        node: AccessibilityNodeInfo,
+        lowerQueries: List<String>,
+    ): AccessibilityNodeInfo? {
+        val text = node.text?.toString()?.trim()?.lowercase().orEmpty()
+        val desc = node.contentDescription?.toString()?.trim()?.lowercase().orEmpty()
+        if (lowerQueries.any { q -> q.isNotEmpty() && (text == q || desc == q || text.contains(q) || desc.contains(q)) }) {
+            return node
+        }
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            val found = findNodeMatchingAnyLabel(child, lowerQueries)
+            if (found != null) return found
+        }
+        return null
     }
 
     fun listInstalledAppLabels(limit: Int = 35): List<String> {

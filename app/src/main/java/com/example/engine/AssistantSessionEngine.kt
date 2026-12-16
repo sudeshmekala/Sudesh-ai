@@ -214,7 +214,39 @@ class AssistantSessionEngine(
 
     private fun isSingleIntentLaunchOrNavGoal(goal: String): Boolean {
         val lower = goal.trim().lowercase().replace(Regex("[.!?]+$"), "").trim()
-        if (lower in setOf("back", "go back", "navigate back", "home", "go home", "go to home", "home screen")) {
+        val directSingles =
+            setOf(
+                "back",
+                "go back",
+                "navigate back",
+                "home",
+                "go home",
+                "go to home",
+                "home screen",
+                "clear recent",
+                "clear recents",
+                "clear recent screen",
+                "clear recent apps",
+                "close all recent apps",
+                "close recent apps",
+                "close all apps",
+                "recents",
+                "recent",
+                "recent apps",
+                "recent screen",
+                "open recents",
+                "open recent apps",
+                "open recent screen",
+                "show recents",
+                "notifications",
+                "open notifications",
+                "show notifications",
+                "notification shade",
+                "quick settings",
+                "open quick settings",
+                "show quick settings",
+            )
+        if (lower in directSingles) {
             return true
         }
         val compoundMarkers =

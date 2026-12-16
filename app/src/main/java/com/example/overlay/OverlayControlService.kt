@@ -77,6 +77,7 @@ class OverlayControlService : Service() {
     private var teachLifecycle: OverlayLifecycleOwner? = null
 
     private var isPanelExpanded = false
+    private var observersStarted = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -107,7 +108,7 @@ class OverlayControlService : Service() {
                 startForegroundCompat()
                 coordinator.setOverlayActive(true)
                 showBubbleWindow()
-                observeTeachHighlight()
+                startObserversIfNeeded()
             }
         }
         return START_STICKY
@@ -120,13 +121,39 @@ class OverlayControlService : Service() {
         super.onDestroy()
     }
 
-    private fun observeTeachHighlight() {
+    private fun startObserversIfNeeded() {
+        if (observersStarted) return
+        observersStarted = true
         serviceScope.launch {
             coordinator.activeTeachHighlight.collect { step ->
                 if (step != null) {
                     showTeachHighlightWindow()
                 } else {
                     removeTeachHighlightWindow()
+                }
+            }
+        }
+        serviceScope.launch {
+            coordinator.sessionState.collect { state ->
+                when (state) {
+                    is AssistantSessionState.Observing,
+                    is AssistantSessionState.Executing -> {
+                        if (isPanelExpanded) {
+                            removePanelWindow()
+                            showBubbleWindow()
+                        }
+                    }
+
+                    is AssistantSessionState.AwaitingConfirmation,
+                    is AssistantSessionState.BlockedBySafety,
+                    is AssistantSessionState.Error -> {
+                        if (!isPanelExpanded && bubbleView != null) {
+                            removeBubbleWindow()
+                            showPanelWindow()
+                        }
+                    }
+
+                    else -> {}
                 }
             }
         }
